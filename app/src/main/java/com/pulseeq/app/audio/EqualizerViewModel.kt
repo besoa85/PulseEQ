@@ -34,11 +34,11 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
 
-    private val airPodsController = AirPodsController(application) { connected ->
-        if (connected && _uiState.value.autoEqForAirPods) {
-            val airpodsPreset = _uiState.value.presets.firstOrNull { it.id == "airpods" }
-            if (airpodsPreset != null) {
-                applyPreset(airpodsPreset)
+    private val headsetController = HeadsetController(application) { connected ->
+        if (connected && _uiState.value.autoEqForW5) {
+            val w5Preset = _uiState.value.presets.firstOrNull { it.id == "w5_signature" }
+            if (w5Preset != null) {
+                applyPreset(w5Preset)
             }
         }
     }
@@ -47,10 +47,10 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
         loadSavedCustomPresets()
         attachGlobalSession()
         loadSavedSettings()
-        airPodsController.start()
+        headsetController.start()
         viewModelScope.launch {
-            airPodsController.status.collect { apStatus ->
-                _uiState.update { it.copy(airPodsStatus = apStatus) }
+            headsetController.status.collect { hsStatus ->
+                _uiState.update { it.copy(headsetStatus = hsStatus) }
             }
         }
     }
@@ -473,33 +473,35 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun onBluetoothPermissionUpdated() {
-        airPodsController.updatePermissionState()
+        headsetController.updatePermissionState()
     }
 
-    fun refreshAirPods() {
-        airPodsController.refreshConnectedDevices()
-        airPodsController.refreshVolume()
+    fun refreshHeadset() {
+        headsetController.refreshConnectedDevices()
+        headsetController.refreshVolume()
     }
 
-    fun toggleAutoEqForAirPods() {
-        val next = !_uiState.value.autoEqForAirPods
-        _uiState.update { it.copy(autoEqForAirPods = next) }
-        prefs.edit().putBoolean("auto_eq_airpods", next).apply()
+    fun toggleAutoEqForW5() {
+        val next = !_uiState.value.autoEqForW5
+        _uiState.update { it.copy(autoEqForW5 = next) }
+        prefs.edit().putBoolean("auto_eq_w5", next).apply()
     }
 
-    fun sendMediaPrevious() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    fun toggleFinderTone(channel: FinderChannel) = headsetController.toggleFinderTone(channel)
 
-    fun sendMediaPlayPause() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    fun sendMediaPrevious() = headsetController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
-    fun sendMediaNext() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+    fun sendMediaPlayPause() = headsetController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
 
-    fun setMediaVolume(ratio: Float) = airPodsController.setMediaVolume(ratio)
+    fun sendMediaNext() = headsetController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+
+    fun setMediaVolume(ratio: Float) = headsetController.setMediaVolume(ratio)
 
     override fun onCleared() {
         super.onCleared()
         stopDemo()
         stopTrack()
-        airPodsController.release()
+        headsetController.release()
         engine.release()
     }
 }

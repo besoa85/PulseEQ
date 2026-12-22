@@ -2,7 +2,9 @@ package com.pulseeq.app.audio
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothCodecConfig
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -13,9 +15,12 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -24,11 +29,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
 
-data class AirPodsStatus(
+enum class FinderChannel {
+    NONE,
+    LEFT,
+    RIGHT,
+    BOTH
+}
+
+data class HeadsetStatus(
     val isConnected: Boolean = false,
+    val isAcefastW5: Boolean = false,
     val isAppleAirPods: Boolean = false,
-    val deviceName: String = "لا توجد سماعة متصلة",
+    val deviceName: String = "في انتظار توصيل ACEFAST W5",
+    val codecName: String = "SBC / AAC",
     val leftBattery: Int? = null,
     val rightBattery: Int? = null,
     val caseBattery: Int? = null,
@@ -37,10 +54,11 @@ data class AirPodsStatus(
     val isRightCharging: Boolean = false,
     val isCaseCharging: Boolean = false,
     val hasBluetoothPermission: Boolean = false,
-    val volumeRatio: Float = 0.5f
+    val volumeRatio: Float = 0.5f,
+    val finderChannel: FinderChannel = FinderChannel.NONE
 )
 
-class AirPodsController(
+class HeadsetController(
     private val context: Context,
     private val onHeadphonesConnectedChanged: (Boolean) -> Unit
 ) {
@@ -48,13 +66,18 @@ class AirPodsController(
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
 
-    private val _status = MutableStateFlow(AirPodsStatus())
-    val status: StateFlow<AirPodsStatus> = _status.asStateFlow()
+    private val _status = MutableStateFlow(HeadsetStatus())
+    val status: StateFlow<HeadsetStatus> = _status.asStateFlow()
 
-    private var a2dpProxy: BluetoothProfile? = null
+    private var a2dpProxy: BluetoothA2dp? = null
     private var bleScanner: BluetoothLeScanner? = null
     private var isScanning = false
     private var wasConnected = false
+
+    @Volatile
+    private var isFinderPlaying = false
+    private var finderThread: Thread? = null
+    private var finderTrack: AudioTrack? = null
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -108,7 +131,7 @@ class AirPodsController(
         try {
             bluetoothAdapter?.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                    a2dpProxy = proxy
+                    a2dpProxy = proxy as? BluetoothA2dp
                     refreshConnectedDevices()
                 }
 
@@ -124,9 +147,9 @@ class AirPodsController(
     fun refreshConnectedDevices() {
         var btName: String? = null
         var genericBatt: Int? = null
+        var codec = "SBC / AAC"
         var connected = false
 
-        // 1. Check AudioManager output devices (works even without BLUETOOTH_CONNECT on many devices)
         try {
             val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val btDevice = outputs.firstOrNull {
@@ -141,10 +164,10 @@ class AirPodsController(
         } catch (_: Exception) {
         }
 
-        // 2. Enrich with A2DP connected device info & standard battery level
         if (hasRequiredPermissions()) {
             try {
-                val connectedDevices = a2dpProxy?.connectedDevices.orEmpty()
+                val proxy = a2dpProxy
+                val connectedDevices = proxy?.connectedDevices.orEmpty()
                 val first = connectedDevices.firstOrNull()
                 if (first != null) {
                     connected = true
@@ -152,20 +175,25 @@ class AirPodsController(
                         btName = first.name
                     }
                     genericBatt = readStandardBatteryLevel(first)
+                    codec = readActiveCodec(proxy, first) ?: codec
                 }
             } catch (_: Exception) {
             }
         }
 
         val displayName = btName?.takeIf { it.isNotBlank() }
-            ?: if (connected) "سماعة بلوتوث متصلة" else "لا توجد سماعة متصلة"
+            ?: if (connected) "سماعة بلوتوث متصلة" else "في انتظار توصيل ACEFAST W5"
+        val isAcefast = displayName.contains("acefast", ignoreCase = true) ||
+            displayName.contains("w5", ignoreCase = true)
         val isAirPods = displayName.contains("airpod", ignoreCase = true)
 
         _status.update {
             it.copy(
                 isConnected = connected,
+                isAcefastW5 = isAcefast,
                 isAppleAirPods = isAirPods,
                 deviceName = displayName,
+                codecName = if (connected) codec else "غير متصل",
                 genericBattery = if (connected) genericBatt else null,
                 leftBattery = if (connected) it.leftBattery else null,
                 rightBattery = if (connected) it.rightBattery else null,
@@ -178,7 +206,7 @@ class AirPodsController(
             onHeadphonesConnectedChanged(connected)
         }
 
-        if (connected && hasRequiredPermissions()) {
+        if (connected && hasRequiredPermissions() && isAirPods) {
             startBleBatteryScan()
         } else if (!connected) {
             stopBleBatteryScan()
@@ -190,6 +218,26 @@ class AirPodsController(
             val method = device.javaClass.getMethod("getBatteryLevel")
             val level = method.invoke(device) as? Int ?: -1
             if (level in 0..100) level else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readActiveCodec(proxy: BluetoothA2dp?, device: BluetoothDevice): String? {
+        if (proxy == null) return null
+        return try {
+            val method = proxy.javaClass.getMethod("getCodecStatus", BluetoothDevice::class.java)
+            val codecStatus = method.invoke(proxy, device) ?: return null
+            val configMethod = codecStatus.javaClass.getMethod("getCodecConfig")
+            val config = configMethod.invoke(codecStatus) as? BluetoothCodecConfig ?: return null
+            when (config.codecType) {
+                BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC (BT 5.4)"
+                BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC -> "AAC HD (BT 5.4)"
+                BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX -> "aptX"
+                BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
+                BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
+                else -> "AAC / SBC"
+            }
         } catch (_: Exception) {
             null
         }
@@ -228,11 +276,8 @@ class AirPodsController(
 
     private fun parseAppleProximityPacket(result: ScanResult) {
         val data = result.scanRecord?.getManufacturerSpecificData(0x004C) ?: return
-        // Apple Proximity Pairing packet: byte 0 = 0x07, length >= 15
         if (data.size < 15 || data[0] != 0x07.toByte()) return
 
-        // Byte 6: Left & Right battery nibbles (0..10 -> 0..100%, 15 = disconnected)
-        // Byte 7: Case battery (lower nibble) & charging flags (upper nibble)
         val battByte = data[6].toInt() and 0xFF
         val caseAndChargeByte = data[7].toInt() and 0xFF
 
@@ -262,6 +307,94 @@ class AirPodsController(
                 )
             }
         }
+    }
+
+    /**
+     * Plays a high-visibility locating chime on Left, Right, or Both earbuds
+     * to help find a misplaced ACEFAST W5 earbud.
+     */
+    fun toggleFinderTone(channel: FinderChannel) {
+        if (channel == FinderChannel.NONE || _status.value.finderChannel == channel) {
+            stopFinderTone()
+            return
+        }
+        stopFinderTone()
+
+        val sampleRate = 44100
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+
+        try {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            finderTrack = track
+            isFinderPlaying = true
+            _status.update { it.copy(finderChannel = channel) }
+            track.play()
+
+            finderThread = thread(start = true, name = "W5-EarbudFinder") {
+                val frames = 1024
+                val buf = ShortArray(frames * 2)
+                var sampleIdx = 0L
+
+                while (isFinderPlaying) {
+                    for (i in 0 until frames) {
+                        val t = sampleIdx.toDouble() / sampleRate
+                        // Pulsing 2.8kHz - 3.6kHz chirp (3 beeps per second)
+                        val pulsePhase = (t * 3.0) % 1.0
+                        val env = if (pulsePhase < 0.45) 0.9 else 0.0
+                        val freq = if (pulsePhase < 0.22) 2800.0 else 3600.0
+                        val sample = (sin(2.0 * PI * freq * t) * env * Short.MAX_VALUE * 0.85)
+                            .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+
+                        buf[i * 2] = if (channel == FinderChannel.LEFT || channel == FinderChannel.BOTH) sample else 0
+                        buf[i * 2 + 1] = if (channel == FinderChannel.RIGHT || channel == FinderChannel.BOTH) sample else 0
+                        sampleIdx++
+                    }
+                    if (isFinderPlaying) {
+                        track.write(buf, 0, buf.size)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            stopFinderTone()
+        }
+    }
+
+    fun stopFinderTone() {
+        isFinderPlaying = false
+        try {
+            finderThread?.join(250)
+        } catch (_: InterruptedException) {
+        }
+        finderThread = null
+        try {
+            finderTrack?.pause()
+            finderTrack?.flush()
+            finderTrack?.release()
+        } catch (_: Exception) {
+        }
+        finderTrack = null
+        _status.update { it.copy(finderChannel = FinderChannel.NONE) }
     }
 
     fun sendMediaKey(keyCode: Int) {
@@ -295,6 +428,7 @@ class AirPodsController(
     }
 
     fun release() {
+        stopFinderTone()
         stopBleBatteryScan()
         try {
             audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)

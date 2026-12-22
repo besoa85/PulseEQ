@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
 fun PulseEqScreen(vm: EqualizerViewModel) {
     val state by vm.uiState.collectAsState()
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showW5GuideDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
 
     val audioPicker = rememberLauncherForActivityResult(
@@ -112,7 +113,7 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
                     }
                     Column {
                         Text(
-                            text = "PulseEQ",
+                            text = "ACEFAST W5 EQ",
                             color = PulseColors.TextPrimary,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
@@ -363,9 +364,9 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
                 onValueChange = { vm.setLoudness(it) }
             )
 
-            AirPodsControlCard(
-                status = state.airPodsStatus,
-                autoEqEnabled = state.autoEqForAirPods,
+            AcefastW5ControlCard(
+                status = state.headsetStatus,
+                autoEqEnabled = state.autoEqForW5,
                 onRequestPermission = {
                     val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         arrayOf(
@@ -380,8 +381,10 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
                     }
                     btPermissionLauncher.launch(perms)
                 },
-                onRefresh = { vm.refreshAirPods() },
-                onToggleAutoEq = { vm.toggleAutoEqForAirPods() },
+                onRefresh = { vm.refreshHeadset() },
+                onToggleAutoEq = { vm.toggleAutoEqForW5() },
+                onToggleFinder = { channel -> vm.toggleFinderTone(channel) },
+                onOpenGuide = { showW5GuideDialog = true },
                 onPrevTrack = { vm.sendMediaPrevious() },
                 onPlayPause = { vm.sendMediaPlayPause() },
                 onNextTrack = { vm.sendMediaNext() },
@@ -390,6 +393,50 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    if (showW5GuideDialog) {
+        AlertDialog(
+            onDismissRequest = { showW5GuideDialog = false },
+            containerColor = PulseColors.CardDark,
+            title = {
+                Text(
+                    "دليل ACEFAST W5 Hybrid ANC",
+                    color = PulseColors.CyanAccent,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "• التبديل بين أوضاع ANC (-52dB) / الشفافية / العادي: اضغط مطولاً (2 ثانية) على السماعة اليمين أو اليسار حسب إعدادات المصنع.",
+                        color = PulseColors.TextPrimary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "• تشغيل / إيقاف الصوت: ضغطة واحدة أو مزدوجة على منطقة اللمس.",
+                        color = PulseColors.TextPrimary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "• وضع الألعاب (Low-Latency Game Mode): 3 ضغطات سريعة على السماعة اليسار، واستخدم Preset (ألعاب W5) هنا لأوضح خطوات وتفاصيل.",
+                        color = PulseColors.TextPrimary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "• المواصفات: بلوتوث 5.4 • مشغل صوت 13mm • 6 مايكروفونات ANC + ENC • بطارية 6 ساعات (30 ساعة مع العلبة) • مقاومة ماء IPX4.",
+                        color = PulseColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showW5GuideDialog = false }) {
+                    Text("حسناً", color = PulseColors.CyanAccent)
+                }
+            }
+        )
     }
 
     if (showSaveDialog) {

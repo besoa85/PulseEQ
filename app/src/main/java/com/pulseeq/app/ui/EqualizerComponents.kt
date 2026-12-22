@@ -19,7 +19,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import com.pulseeq.app.audio.AirPodsStatus
+import com.pulseeq.app.audio.FinderChannel
+import com.pulseeq.app.audio.HeadsetStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -339,12 +340,14 @@ fun EffectSliderRow(
 }
 
 @Composable
-fun AirPodsControlCard(
-    status: AirPodsStatus,
+fun AcefastW5ControlCard(
+    status: HeadsetStatus,
     autoEqEnabled: Boolean,
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
     onToggleAutoEq: () -> Unit,
+    onToggleFinder: (FinderChannel) -> Unit,
+    onOpenGuide: () -> Unit,
     onPrevTrack: () -> Unit,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
@@ -376,7 +379,7 @@ fun AirPodsControlCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (status.isConnected) PulseColors.CyanAccent.copy(alpha = 0.16f)
@@ -392,7 +395,7 @@ fun AirPodsControlCard(
                 }
                 Column {
                     Text(
-                        text = "تحكم AirPods والبلوتوث",
+                        text = "ACEFAST W5 Hybrid ANC",
                         color = PulseColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -414,6 +417,16 @@ fun AirPodsControlCard(
             }
         }
 
+        // Specs & Active Codec Badges
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SpecBadge(text = status.codecName, accent = PulseColors.CyanAccent, modifier = Modifier.weight(1f))
+            SpecBadge(text = "-52dB ANC", accent = PulseColors.VioletAccent, modifier = Modifier.weight(1f))
+            SpecBadge(text = "13mm • 30H", accent = PulseColors.GreenActive, modifier = Modifier.weight(1f))
+        }
+
         // Permission prompt if Bluetooth permissions are not granted
         if (!status.hasBluetoothPermission) {
             OutlinedButton(
@@ -431,11 +444,11 @@ fun AirPodsControlCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("تفعيل صلاحية البلوتوث لقراءة البطارية", fontSize = 12.sp)
+                Text("تفعيل صلاحية البلوتوث لقراءة البطارية والكودك", fontSize = 12.sp)
             }
         }
 
-        // Battery Row (AirPods L / R / Case or Generic BT Battery)
+        // Battery Row
         if (status.leftBattery != null || status.rightBattery != null || status.caseBattery != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -469,7 +482,47 @@ fun AirPodsControlCard(
             )
         }
 
-        // Media Playback Controls + Volume
+        // Find My Earbuds (L / R / Both)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(PulseColors.SurfaceElevated)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "العثور على السماعة (Find My W5)",
+                color = PulseColors.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FinderButton(
+                    label = if (status.finderChannel == FinderChannel.LEFT) "إيقاف L" else "رن يسار (L)",
+                    active = status.finderChannel == FinderChannel.LEFT,
+                    onClick = { onToggleFinder(FinderChannel.LEFT) },
+                    modifier = Modifier.weight(1f)
+                )
+                FinderButton(
+                    label = if (status.finderChannel == FinderChannel.RIGHT) "إيقاف R" else "رن يمين (R)",
+                    active = status.finderChannel == FinderChannel.RIGHT,
+                    onClick = { onToggleFinder(FinderChannel.RIGHT) },
+                    modifier = Modifier.weight(1f)
+                )
+                FinderButton(
+                    label = if (status.finderChannel == FinderChannel.BOTH) "إيقاف" else "الكل",
+                    active = status.finderChannel == FinderChannel.BOTH,
+                    onClick = { onToggleFinder(FinderChannel.BOTH) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Media Playback Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -537,14 +590,14 @@ fun AirPodsControlCard(
             )
         }
 
-        // Auto-EQ toggle
+        // Auto-EQ toggle + Touch/ANC Guide Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "تطبيق وضع AirPods تلقائياً عند التوصيل",
+                text = "تطبيق توازن W5 تلقائياً عند التوصيل",
                 color = PulseColors.TextSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.weight(1f)
@@ -558,6 +611,64 @@ fun AirPodsControlCard(
                 )
             )
         }
+
+        OutlinedButton(
+            onClick = onOpenGuide,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = PulseColors.SurfaceElevated,
+                contentColor = PulseColors.VioletAccent
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.TouchApp,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("دليل أوضاع ANC واللمس لـ ACEFAST W5", fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun SpecBadge(text: String, accent: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .padding(vertical = 5.dp, horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = accent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun FinderButton(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (active) Color(0xFFFF5252).copy(alpha = 0.2f) else PulseColors.CardDark,
+            contentColor = if (active) Color(0xFFFF5252) else PulseColors.CyanAccent
+        )
+    ) {
+        Text(text = label, fontSize = 11.sp, maxLines = 1)
     }
 }
 
