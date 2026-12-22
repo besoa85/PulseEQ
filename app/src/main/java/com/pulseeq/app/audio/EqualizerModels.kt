@@ -44,7 +44,8 @@ object DefaultPresets {
         EqPreset("jazz", "Jazz", "جاز", listOf(0.35f, 0.15f, -0.2f, 0.3f, 0.45f), 0.3f, 0.5f, 0.15f),
         EqPreset("classical", "Classical", "كلاسيك", listOf(0.45f, 0.1f, -0.1f, 0.2f, 0.5f), 0.1f, 0.6f, 0.1f),
         EqPreset("hiphop", "Hip-Hop", "هيب هوب", listOf(0.8f, 0.45f, 0f, 0.15f, 0.4f), 0.8f, 0.3f, 0.35f),
-        EqPreset("vocal", "Vocal", "صوت واضح", listOf(-0.35f, -0.1f, 0.65f, 0.55f, 0.15f), 0.05f, 0.2f, 0.3f)
+        EqPreset("vocal", "Vocal", "صوت واضح", listOf(-0.35f, -0.1f, 0.65f, 0.55f, 0.15f), 0.05f, 0.2f, 0.3f),
+        EqPreset("airpods", "AirPods", "وضع AirPods", listOf(0.45f, 0.2f, 0.05f, 0.35f, 0.5f), 0.4f, 0.45f, 0.2f)
     )
 }
 
@@ -64,5 +65,7 @@ data class EqualizerUiState(
     val statusMessage: String = "جاهز للعمل",
     val bassSupported: Boolean = true,
     val virtualizerSupported: Boolean = true,
-    val loudnessSupported: Boolean = true
+    val loudnessSupported: Boolean = true,
+    val airPodsStatus: AirPodsStatus = AirPodsStatus(),
+    val autoEqForAirPods: Boolean = true
 )

@@ -8,9 +8,18 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.pulseeq.app.audio.AirPodsStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -326,5 +335,254 @@ fun EffectSliderRow(
             ),
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+@Composable
+fun AirPodsControlCard(
+    status: AirPodsStatus,
+    autoEqEnabled: Boolean,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    onToggleAutoEq: () -> Unit,
+    onPrevTrack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    onVolumeChange: (Float) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(PulseColors.CardDark)
+            .border(
+                1.dp,
+                if (status.isConnected) PulseColors.CyanAccent.copy(alpha = 0.5f) else PulseColors.BorderSubtle,
+                RoundedCornerShape(16.dp)
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Header Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (status.isConnected) PulseColors.CyanAccent.copy(alpha = 0.16f)
+                            else PulseColors.SurfaceElevated
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = if (status.isConnected) PulseColors.CyanAccent else PulseColors.TextSecondary
+                    )
+                }
+                Column {
+                    Text(
+                        text = "تحكم AirPods والبلوتوث",
+                        color = PulseColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = status.deviceName,
+                        color = if (status.isConnected) PulseColors.GreenActive else PulseColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "تحديث",
+                    tint = PulseColors.TextSecondary
+                )
+            }
+        }
+
+        // Permission prompt if Bluetooth permissions are not granted
+        if (!status.hasBluetoothPermission) {
+            OutlinedButton(
+                onClick = onRequestPermission,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = PulseColors.SurfaceElevated,
+                    contentColor = PulseColors.CyanAccent
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bluetooth,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("تفعيل صلاحية البلوتوث لقراءة البطارية", fontSize = 12.sp)
+            }
+        }
+
+        // Battery Row (AirPods L / R / Case or Generic BT Battery)
+        if (status.leftBattery != null || status.rightBattery != null || status.caseBattery != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BatteryPill(
+                    label = "يسار (L)",
+                    percent = status.leftBattery,
+                    isCharging = status.isLeftCharging,
+                    modifier = Modifier.weight(1f)
+                )
+                BatteryPill(
+                    label = "يمين (R)",
+                    percent = status.rightBattery,
+                    isCharging = status.isRightCharging,
+                    modifier = Modifier.weight(1f)
+                )
+                BatteryPill(
+                    label = "العلبة",
+                    percent = status.caseBattery,
+                    isCharging = status.isCaseCharging,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else if (status.genericBattery != null) {
+            BatteryPill(
+                label = "بطارية السماعة",
+                percent = status.genericBattery,
+                isCharging = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Media Playback Controls + Volume
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(PulseColors.SurfaceElevated)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPrevTrack) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = "السابق",
+                    tint = PulseColors.TextPrimary
+                )
+            }
+            IconButton(
+                onClick = onPlayPause,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(PulseColors.CyanAccent.copy(alpha = 0.2f))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "تشغيل / إيقاف",
+                    tint = PulseColors.CyanAccent
+                )
+            }
+            IconButton(onClick = onNextTrack) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "التالي",
+                    tint = PulseColors.TextPrimary
+                )
+            }
+        }
+
+        // Volume Slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VolumeUp,
+                contentDescription = null,
+                tint = PulseColors.CyanAccent,
+                modifier = Modifier.size(20.dp)
+            )
+            Slider(
+                value = status.volumeRatio,
+                onValueChange = onVolumeChange,
+                colors = SliderDefaults.colors(
+                    thumbColor = PulseColors.CyanAccent,
+                    activeTrackColor = PulseColors.CyanAccent,
+                    inactiveTrackColor = PulseColors.SurfaceElevated
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${(status.volumeRatio * 100).roundToInt()}%",
+                color = PulseColors.TextSecondary,
+                fontSize = 11.sp
+            )
+        }
+
+        // Auto-EQ toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "تطبيق وضع AirPods تلقائياً عند التوصيل",
+                color = PulseColors.TextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = autoEqEnabled,
+                onCheckedChange = { onToggleAutoEq() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.Black,
+                    checkedTrackColor = PulseColors.CyanAccent
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryPill(
+    label: String,
+    percent: Int?,
+    isCharging: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val pctText = if (percent != null) "$percent%${if (isCharging) " ⚡" else ""}" else "--"
+    val color = when {
+        percent == null -> PulseColors.TextSecondary
+        percent <= 20 -> Color(0xFFFF5252)
+        else -> PulseColors.GreenActive
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(PulseColors.SurfaceElevated)
+            .padding(vertical = 8.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(text = label, color = PulseColors.TextSecondary, fontSize = 10.sp)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = pctText, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }

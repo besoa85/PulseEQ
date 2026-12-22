@@ -70,6 +70,12 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
         }
     }
 
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        vm.onBluetoothPermissionUpdated()
+    }
+
     Scaffold(
         containerColor = PulseColors.BgDark
     ) { padding ->
@@ -355,6 +361,31 @@ fun PulseEqScreen(vm: EqualizerViewModel) {
                 supported = state.loudnessSupported,
                 accentColor = PulseColors.GreenActive,
                 onValueChange = { vm.setLoudness(it) }
+            )
+
+            AirPodsControlCard(
+                status = state.airPodsStatus,
+                autoEqEnabled = state.autoEqForAirPods,
+                onRequestPermission = {
+                    val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        arrayOf(
+                            Manifest.permission.BLUETOOTH_CONNECT,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        )
+                    } else {
+                        arrayOf(
+                            Manifest.permission.BLUETOOTH,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        )
+                    }
+                    btPermissionLauncher.launch(perms)
+                },
+                onRefresh = { vm.refreshAirPods() },
+                onToggleAutoEq = { vm.toggleAutoEqForAirPods() },
+                onPrevTrack = { vm.sendMediaPrevious() },
+                onPlayPause = { vm.sendMediaPlayPause() },
+                onNextTrack = { vm.sendMediaNext() },
+                onVolumeChange = { vm.setMediaVolume(it) }
             )
 
             Spacer(modifier = Modifier.height(12.dp))

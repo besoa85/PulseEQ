@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import android.view.KeyEvent
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -33,10 +34,25 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
 
+    private val airPodsController = AirPodsController(application) { connected ->
+        if (connected && _uiState.value.autoEqForAirPods) {
+            val airpodsPreset = _uiState.value.presets.firstOrNull { it.id == "airpods" }
+            if (airpodsPreset != null) {
+                applyPreset(airpodsPreset)
+            }
+        }
+    }
+
     init {
         loadSavedCustomPresets()
         attachGlobalSession()
         loadSavedSettings()
+        airPodsController.start()
+        viewModelScope.launch {
+            airPodsController.status.collect { apStatus ->
+                _uiState.update { it.copy(airPodsStatus = apStatus) }
+            }
+        }
     }
 
     private fun attachGlobalSession() {
@@ -456,10 +472,34 @@ class EqualizerViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun onBluetoothPermissionUpdated() {
+        airPodsController.updatePermissionState()
+    }
+
+    fun refreshAirPods() {
+        airPodsController.refreshConnectedDevices()
+        airPodsController.refreshVolume()
+    }
+
+    fun toggleAutoEqForAirPods() {
+        val next = !_uiState.value.autoEqForAirPods
+        _uiState.update { it.copy(autoEqForAirPods = next) }
+        prefs.edit().putBoolean("auto_eq_airpods", next).apply()
+    }
+
+    fun sendMediaPrevious() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+    fun sendMediaPlayPause() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+
+    fun sendMediaNext() = airPodsController.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+
+    fun setMediaVolume(ratio: Float) = airPodsController.setMediaVolume(ratio)
+
     override fun onCleared() {
         super.onCleared()
         stopDemo()
         stopTrack()
+        airPodsController.release()
         engine.release()
     }
 }
